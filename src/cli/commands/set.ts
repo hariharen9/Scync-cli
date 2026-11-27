@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { getValidSession } from '../../auth/session.js';
 import { getSecrets, createSecret, resolveProjectId } from '../../core/firestore.js';
 import { getDb } from '../../core/firebase.js';
@@ -7,6 +8,7 @@ import { readSecretValueInput, inferServiceFromName, type SecretInputOptions } f
 import { confirmDestructive } from '../confirm.js';
 import { updateCommand } from './update.js';
 import { normalizeEnvironment, normalizeSecretType, normalizeSecretStatus } from '../../core/constants.js';
+import { looksLikeSSHPrivateKey } from '../../core/ssh.js';
 import { parseExpirationDate } from '../../utils/sanitize.js';
 import { successBanner, envBadge, warningBanner } from '../tui.js';
 import type { SecretType, Environment, SecretStatus, RecoveryCodeSet } from '../../core/types.js';
@@ -20,8 +22,19 @@ export interface SetOptions extends SecretInputOptions {
   project?: string;
   notes?: string;
   expires?: string;
+  generate?: boolean;
   force?: boolean;
   yes?: boolean;
+}
+
+function generateRandomSecretValue(type: SecretType): string {
+  const hex = randomBytes(24).toString('hex');
+  if (type === 'Webhook Secret') return `whsec_${hex}`;
+  if (type === 'License Key') {
+    const upper = hex.slice(0, 20).toUpperCase();
+    return `${upper.slice(0, 5)}-${upper.slice(5, 10)}-${upper.slice(10, 15)}-${upper.slice(15, 20)}`;
+  }
+  return hex;
 }
 
 export async function setCommand(name: string, options: SetOptions): Promise<void> {
@@ -65,20 +78,33 @@ export async function setCommand(name: string, options: SetOptions): Promise<voi
   }
 
   // Creating a new secret
-  const value = await readSecretValueInput(name, options, `Secret value for ${name}: `);
-  if (!value) {
-    throw new CliError('Secret value cannot be empty.', ExitCode.GENERAL_ERROR);
-  }
-
   const service = options.service || inferServiceFromName(name);
   const type = options.type ? normalizeSecretType(options.type) : 'API Key';
   const status = options.status ? normalizeSecretStatus(options.status) : 'Active';
   const expiresOn = options.expires ? parseExpirationDate(options.expires) : null;
 
+  const value = options.generate
+    ? generateRandomSecretValue(type)
+    : await readSecretValueInput(name, options, `Secret value for ${name}: `);
+  if (!value) {
+    throw new CliError('Secret value cannot be empty.', ExitCode.GENERAL_ERROR);
+  }
+
+  if (looksLikeSSHPrivateKey(value)) {
+    warningBanner("This value looks like an SSH / .pem private key. Consider storing SSH keys in the SSH Manager ('scync ssh').");
+  }
+
   let remainingCodes: number | null = null;
   let finalValue = value;
 
-  if (type === 'Recovery Codes') {
+  if (type === 'Recovery Phrase') {
+    finalValue = value
+      .trim()
+      .split(/[\s,\n]+/)
+      .map(w => w.replace(/^\d+[.):-]\s*/, '').trim())
+      .filter(Boolean)
+      .join(' ');
+  } else if (type === 'Recovery Codes') {
     try {
       // Check if already JSON
       const parsed = JSON.parse(value);

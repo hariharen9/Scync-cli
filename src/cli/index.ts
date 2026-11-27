@@ -175,6 +175,7 @@ export function createProgram(): Command {
     .option('-p, --project <project>', 'Associated project ID')
     .option('--notes <notes>', 'Optional plaintext note')
     .option('--expires <date>', 'Expiry date (YYYY-MM-DD)')
+    .option('-g, --generate', 'Generate a cryptographically random secret value')
     .option('-f, --force', 'Force overwrite and bypass concurrency conflict safety')
     .option('-y, --yes', 'Skip confirmation prompt if secret already exists (preserves concurrency safety)')
     .action(async (name, opts) => {

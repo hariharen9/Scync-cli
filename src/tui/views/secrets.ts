@@ -313,6 +313,45 @@ export function renderSecretDetail(app: TuiApp, buf: Buffer, rect: Rect, secret:
     }
   }
 
+  if (secret.type === 'Recovery Phrase') {
+    section('Recovery phrase');
+    if (revealed) {
+      const words = revealed.value
+        .trim()
+        .split(/[\s,\n]+/)
+        .map(word => word.replace(/^\d+[.):-]\s*/, '').trim())
+        .filter(Boolean);
+      const cols = w >= 60 ? 3 : 2;
+      const colW = Math.max(14, Math.floor((w - 2) / cols));
+      for (let i = 0; i < words.length; i += cols) {
+        const segments = [];
+        for (let c = 0; c < cols && i + c < words.length; c++) {
+          const idx = i + c;
+          segments.push({
+            text: `${String(idx + 1).padStart(2, ' ')}. ${words[idx]}`.padEnd(colW),
+            style: { fg: p.text },
+            width: colW,
+          });
+        }
+        body.push({ segments });
+      }
+      push(`${words.length} word(s) · press c to copy`, { fg: p.faint });
+    } else {
+      push('Press r to reveal recovery phrase', { fg: p.faint });
+    }
+  } else if (secret.type === 'OAuth Client Secret' && revealed) {
+    try {
+      const parsed = JSON.parse(revealed.value) as { clientId?: string; clientSecret?: string };
+      if (parsed && typeof parsed === 'object' && ('clientId' in parsed || 'clientSecret' in parsed)) {
+        section('OAuth credentials');
+        if (parsed.clientId) push(`Client ID: ${parsed.clientId}`, { fg: p.muted });
+        if (parsed.clientSecret) push(`Client Secret: ${parsed.clientSecret}`, { fg: p.text });
+      }
+    } catch {
+      // Plain string fallback already shown in Value section
+    }
+  }
+
   if (secret.type === 'Recovery Codes') {
     section('Recovery codes');
     if (revealed) {
